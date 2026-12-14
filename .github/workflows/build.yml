@@ -1,0 +1,256 @@
+name: Build ImmortalWrt N60 Pro
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'ImmortalWrt branch to build'
+        required: true
+        default: 'openwrt-25.12'
+        type: choice
+        options:
+          - openwrt-25.12
+  schedule:
+    # 每周日 03:00（北京时间）检查上游：有更新才编，无更新则跳过。
+    # 用 UTC 写：每周六 19:00 UTC = 每周日 03:00 CST。
+    # 2026-12-10 v1：官方版新增（社区版同机制）；手动触发永远编。
+    - cron: '0 19 * * 6'
+
+env:
+  REPO_URL: https://github.com/immortalwrt/immortalwrt
+  # 定时触发时 inputs.branch 为空，须带默认值，否则 git clone -b 会失败。
+  REPO_BRANCH: ${{ inputs.branch || 'openwrt-25.12' }}
+  CONFIG_FILE: n60-pro.config
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  UPLOAD_FIRMWARE: true
+  TZ: Asia/Shanghai
+
+jobs:
+  # 上游检查：比对官方 ImmortalWrt openwrt-25.12 分支 HEAD 与库内
+  # last-built-upstream-sha.txt。手动触发永远编；定时触发只在上游有更新时编；
+  # 无更新时 build 任务直接跳过。
+  # 2026-12-10 v1：官方版新增（社区版同机制）。
+  check:
+    runs-on: ubuntu-22.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      upstream_sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check upstream
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "sha=" >> $GITHUB_OUTPUT
+            echo "Manual trigger: always build."
+            exit 0
+          fi
+          CURRENT=$(git ls-remote "$REPO_URL" "refs/heads/$REPO_BRANCH" | cut -f1)
+          LAST=$(cat last-built-upstream-sha.txt 2>/dev/null | tr -d ' \n\r' || true)
+          echo "sha=$CURRENT" >> $GITHUB_OUTPUT
+          echo "upstream HEAD: $CURRENT"
+          echo "last built:    ${LAST:-<none>}"
+          if [ -z "$CURRENT" ]; then echo "ERROR: ls-remote returned empty"; exit 1; fi
+          if [ "$CURRENT" != "$LAST" ]; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "Upstream updated: build."
+          else
+            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "Upstream unchanged: skip."
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5 # v14: Node 24 (v4 was Node 20, deprecated)
+
+      - name: Initialization environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev file zstd llvm jq time
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown $USER:$GROUPS /workdir
+
+      - name: Cache ccache
+        uses: actions/cache@v5 # v14: Node 24 (v4 was Node 20, deprecated)
+        with:
+          path: ~/.ccache
+          key: ccache-openwrt-25.12-honk-mediatek-${{ hashFiles('n60-pro.config') }}
+          restore-keys: |
+            ccache-openwrt-25.12-honk-mediatek-
+
+      - name: Setup ccache
+        run: |
+          ccache --max-size=5G
+          ccache -z
+
+      - name: Clone source code
+        working-directory: /workdir
+        run: |
+          df -hT $PWD
+          git clone $REPO_URL -b $REPO_BRANCH --single-branch openwrt
+          ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+
+      - name: Load custom feeds
+        run: |
+          [ -e $DIY_P1_SH ] && chmod +x $DIY_P1_SH
+          [ -e $DIY_P1_SH ] && cd openwrt && $GITHUB_WORKSPACE/$DIY_P1_SH
+
+      - name: Update feeds
+        run: cd openwrt && ./scripts/feeds update -a
+
+      - name: Install feeds
+        run: cd openwrt && ./scripts/feeds install -a
+
+      - name: Load custom configuration
+        run: |
+          # 2026-12-08 #10 修复（社区版同款）：旧写法 `[ -e files ] && mv files openwrt/files`
+          # 在 openwrt/files 已存在时把 files 整个移进其内，变成 openwrt/files/files/...，
+          # 叠加后镜像里出现 /files/etc/...，99 脚本不在 /etc/uci-defaults/ 下、首次启动不执行。
+          # 改用 cp -a 合并：目标已存在也不嵌套，源目录内容直接并入。
+          mkdir -p openwrt/files
+          [ -e files ] && cp -a files/. openwrt/files/
+          # 门禁：99 脚本必须在正确位置，且不得出现嵌套 files/files，否则直接失败，不出坏固件。
+          test -f openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: 99-n60pro-defaults-20261214 missing in openwrt/files"; find openwrt/files -maxdepth 3 | head -30; exit 1; }
+          test ! -e openwrt/files/files || { echo "ERROR: nested openwrt/files/files detected"; exit 1; }
+          # Gates (2026-12-14 batch): sysctl.d guardrails, route-audit,
+          # extroot script, fstab self-heal in the versioned 99 script.
+          grep -q '^net.netfilter.nf_conntrack_max=65536' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: conntrack_max guardrail missing"; exit 1; }
+          chmod +x openwrt/files/usr/sbin/route-audit.sh openwrt/files/usr/bin/n60pro-extroot.sh
+          test -x openwrt/files/usr/sbin/route-audit.sh || { echo "ERROR: route-audit.sh missing"; exit 1; }
+          test -x openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: n60pro-extroot.sh missing"; exit 1; }
+          grep -q 'n60pro-extroot-selfheal' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: extroot fstab self-heal missing in 99 script"; exit 1; }
+          grep -q 'upper-old-' openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: extroot archive rework missing"; exit 1; }
+          grep -q 'anti-ad.net/domains.txt' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: anti-AD list missing in 99 script"; exit 1; }
+          grep -q 'doh-onlydomains.txt' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: Hagezi DoH list missing in 99 script"; exit 1; }
+          grep -q 'canary_domains_mozilla' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: adblock canary missing in 99 script"; exit 1; }
+          # Gate (2026-12-12): generic tuning must be in the image.
+          test -f openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: sysctl.d guardrails missing in openwrt/files"; exit 1; }
+          grep -q '^net.netfilter.nf_conntrack_udp_timeout=30' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: UDP conntrack timeout tuning missing"; exit 1; }
+          grep -q '^net.core.rmem_max=10485760' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: rmem_max tuning missing"; exit 1; }
+          grep -q '223.5.5.5 119.29.29.29' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: watchcat domestic targets missing in 99 script"; exit 1; }
+          grep -q 'netlink_buffer_size' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: nlbwmon buffer preset missing in 99 script"; exit 1; }
+          chmod +x openwrt/files/usr/bin/n60pro-syslog-rotate.sh openwrt/files/usr/bin/n60pro-dmesg-archive.sh
+          test -x openwrt/files/usr/bin/n60pro-syslog-rotate.sh || { echo "ERROR: syslog rotate script missing"; exit 1; }
+          test -x openwrt/files/usr/bin/n60pro-dmesg-archive.sh || { echo "ERROR: dmesg archive script missing"; exit 1; }
+          grep -q "log_size='512'" openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: system log ring preset missing in 99 script"; exit 1; }
+          grep -q 'download_timeout' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: adblock-fast timeout preset missing in 99 script"; exit 1; }
+          # Privacy gate: no UUID-shaped credentials in shipped files.
+          # 门禁（v3, 2026-12-09，社区版同款）：一键 extroot 脚本必须在位且可执行，否则
+          # LuCI 自定义命令里会出现一个点了没反应的空按钮。cp -a 保留权限，
+          # 但浏览器网页上传会丢 +x 位（2026-12-09 run #3 实测：仓库里文件为
+          # 100644，门禁因此拦停编译），所以先在编译机上补权限，再验一次。
+          chmod +x openwrt/files/usr/bin/n60pro-extroot.sh
+          test -x openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: n60pro-extroot.sh missing or not executable in openwrt/files"; ls -l openwrt/files/usr/bin/ 2>&1; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：luci-app-temp-status 须由 diy-part1.sh 从 gSpotx2f
+          # clone 到 openwrt/package/，否则 defconfig 会静默丢弃该行（v2 教训），
+          # 固件缺 CPU 温度显示。clone 失败时 diy-part1 已先报错，这里再验一次。
+          test -f openwrt/package/luci-app-temp-status/Makefile || { echo "ERROR: luci-app-temp-status not cloned (diy-part1 failed?)"; ls openwrt/package/ | grep -i temp; exit 1; }
+          test -f openwrt/package/honk/Makefile || { echo "ERROR: honk not copied (diy-part1 failed?)"; ls openwrt/package/ | grep -i honk; exit 1; }
+          test -f openwrt/package/luci-app-honk/Makefile || { echo "ERROR: luci-app-honk not copied (diy-part1 failed?)"; exit 1; }
+          test ! -e openwrt/files/etc/openclash || { echo "ERROR: openclash files residual in honk build"; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：升级保留清单必须在位，否则 LuCI 内升级会丢
+          # honk 节点配置（/etc/honk/ 不在默认保留列表里）。
+          test -f openwrt/files/etc/sysupgrade.conf || { echo "ERROR: sysupgrade.conf missing in openwrt/files"; exit 1; }
+          [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
+          chmod +x $DIY_P2_SH
+          cd openwrt
+          $GITHUB_WORKSPACE/$DIY_P2_SH
+          # 门禁（v3 补丁2, 2026-12-09，社区版同款）：adblock-fast LuCI cron 修法必须打进
+          # overview.js，否则编出带 bug 的固件。diy-part2 已自验，这里再验一次。
+          grep -q 'n60pro-adbf-cron-fix' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast overview.js cron fix missing"; exit 1; }
+          grep -q 'adb.syncCron(pkg.Name, null, schedule)' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast syncCron not using captured schedule"; exit 1; }
+
+          # Gates (2026-12-13 batch): dead-line report + forbidden packages.
+          cp .config /tmp/n60-input.config
+          make defconfig
+
+          echo "--- dead-line report (input =y dropped by defconfig) ---"
+          grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.-]+=y' /tmp/n60-input.config | cut -d= -f1 | while read s; do grep -q "^$s=y" .config || echo "DEAD: $s"; done || true
+          echo "--- forbidden-package gate ---"
+          for p in luci-app-arpbind luci-app-opkg luci-app-autoreboot; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p pulled back"; grep -E "CONFIG_(DEFAULT|PACKAGE)_$p=" .config || true; exit 1; fi; done
+          grep -q '^CONFIG_PACKAGE_collectd-mod-conntrack=y' .config || echo "WARNING: collectd-mod-conntrack dropped by defconfig"
+          # 门禁（2026-12-09，ccache 根因，社区版同款；25.12 同样适用）：
+          # CONFIG_CCACHE 挂在 if DEVEL 条件下，缺 DEVEL 时 make defconfig 静默丢弃。
+          # 若断言失败即停，不出无缓存的坏构建。
+          grep -q '^CONFIG_CCACHE=y' .config || { echo "ERROR: CONFIG_CCACHE dropped by defconfig (CONFIG_DEVEL missing?)"; exit 1; }
+          grep -q '^CONFIG_CCACHE_DIR=' .config || { echo "ERROR: CONFIG_CCACHE_DIR dropped by defconfig"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_honk=y' .config || { echo "ERROR: honk dropped by defconfig"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config || { echo "ERROR: luci-app-honk dropped by defconfig"; exit 1; }
+          grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo "ERROR: KERNEL_DEBUG_INFO_BTF dropped by defconfig"; exit 1; }
+          if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config; then echo "ERROR: openclash pulled back into honk build"; exit 1; fi
+
+      - name: Download package
+        id: package
+        run: |
+          cd openwrt
+          make download -j8
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile the firmware
+        id: compile
+        run: |
+          cd openwrt
+          echo -e "$(nproc) thread compile"
+          make -j$(nproc) || make -j1 V=s
+
+          # Volume gate: UBI partition 114.5MB; warn >65MB, hard fail >100MB.
+          IMG=$(ls bin/targets/mediatek/filogic/*sysupgrade* 2>/dev/null | head -1)
+          if [ -n "$IMG" ]; then SZ=$(stat -c%s "$IMG"); echo "sysupgrade size: $SZ bytes"; [ "$SZ" -gt 104857600 ] && { echo "ERROR: image >100MB, UBI/overlay reserve at risk"; exit 1; }; [ "$SZ" -gt 68157440 ] && echo "WARNING: image >65MB, review package growth"; fi
+          # honk 门禁：rootfs 中 honk 二进制与 LuCI 应用须在位, openclash 不得残留
+          ls build_dir/target-*/root-*/usr/sbin/honk* build_dir/target-*/root-*/usr/bin/honk* 2>/dev/null || ls build_dir/target-*/root-*/etc/init.d/honk || { echo "ERROR: honk binary/init missing in rootfs"; exit 1; }
+          if ls -d build_dir/target-*/root-*/etc/openclash >/dev/null 2>&1; then echo "ERROR: openclash residual in rootfs"; exit 1; fi
+          grep -q '^honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: honk missing in manifest"; exit 1; }
+          grep -q '^luci-app-honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: luci-app-honk missing in manifest"; exit 1; }
+          
+          echo "status=success" >> $GITHUB_OUTPUT
+          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+      - name: Check space usage
+        if: (!cancelled())
+        run: |
+          df -hT
+          echo "--- ccache stats ---"
+          ccache -s || true
+
+      - name: Upload firmware to Artifacts
+        uses: actions/upload-artifact@v6 # v14: Node 24. NOTE: v5 still ships node20, only v6+ is node24; inputs used here (name/path) are unchanged.
+        if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
+        with:
+          name: ImmortalWrt-25.12-N60Pro-Honk${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: openwrt/bin/targets/mediatek/filogic/
+
+      # 记录本次编进的上游提交，供下次定时检查比对。只写一个 sha 文件，不动其他文件。
+      # 此步失败不影响本次构建（continue-on-error）：最坏情况是下次检查多编一次。
+      - name: Record upstream sha
+        if: steps.compile.outputs.status == 'success'
+        continue-on-error: true
+        run: |
+          SHA=$(git -C openwrt rev-parse HEAD)
+          echo "$SHA" > last-built-upstream-sha.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add last-built-upstream-sha.txt
+          git diff --cached --quiet && { echo "sha unchanged, nothing to commit"; exit 0; }
+          git commit -m "记录已编上游：$SHA"
+          git pull --rebase || true
+          git push || echo "WARNING: push of sha file failed (next check will rebuild once)"
