@@ -11,15 +11,18 @@ on:
         options:
           - openwrt-25.12
   schedule:
-    # 每周日 03:00（北京时间）检查上游：有更新才编，无更新则跳过。
+    # 每周日 03:00（北京时间）检查上游与 honk：任一有更新才编，都无更新则跳过。
     # 用 UTC 写：每周六 19:00 UTC = 每周日 03:00 CST。
-    # 2026-12-14 用户定恢复检查自动编译（同官方标准版机制）。
+    # 2026-12-14 用户定恢复检查自动编译（同官方标准版机制）；
+    # 2026-12-15 用户定再加 honk（kenzok8/openwrt-honk main）更新检查。
     - cron: '0 19 * * 6'
 
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
   # 定时触发时 inputs.branch 为空，须带默认值，否则 git clone -b 会失败。
   REPO_BRANCH: ${{ inputs.branch || 'openwrt-25.12' }}
+  HONK_REPO_URL: https://github.com/kenzok8/openwrt-honk
+  HONK_BRANCH: main
   CONFIG_FILE: n60-pro.config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
@@ -27,46 +30,59 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
-  # 上游检查：比对官方 ImmortalWrt openwrt-25.12 分支 HEAD 与库内
-  # last-built-upstream-sha.txt。手动触发永远编；定时触发只在上游有更新时编；
-  # 无更新时 build 任务直接跳过。
-  # 2026-12-10 v1：官方版新增（社区版同机制）。
+  # 更新检查：比对官方 ImmortalWrt openwrt-25.12 分支 HEAD 与库内
+  # last-built-upstream-sha.txt，并比对 kenzok8/openwrt-honk main HEAD 与库内
+  # last-built-honk-sha.txt。手动触发永远编（honk 用钉版）；定时触发只在
+  # 上游或 honk 任一有更新时编，honk 有新提交时用新提交编；都无更新时
+  # build 任务直接跳过。
+  # 2026-12-10 v1：官方版新增（社区版同机制）；2026-12-15 加 honk 检查。
   check:
     runs-on: ubuntu-22.04
     outputs:
       changed: ${{ steps.check.outputs.changed }}
       upstream_sha: ${{ steps.check.outputs.sha }}
+      honk_sha: ${{ steps.check.outputs.honk_sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Check upstream
+      - name: Check upstream and honk
         id: check
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "changed=true" >> $GITHUB_OUTPUT
             echo "sha=" >> $GITHUB_OUTPUT
-            echo "Manual trigger: always build."
+            echo "honk_sha=" >> $GITHUB_OUTPUT
+            echo "Manual trigger: always build (honk pinned)."
             exit 0
           fi
           CURRENT=$(git ls-remote "$REPO_URL" "refs/heads/$REPO_BRANCH" | cut -f1)
           LAST=$(cat last-built-upstream-sha.txt 2>/dev/null | tr -d ' \n\r' || true)
+          HONK_CURRENT=$(git ls-remote "$HONK_REPO_URL" "refs/heads/$HONK_BRANCH" | cut -f1)
+          HONK_LAST=$(cat last-built-honk-sha.txt 2>/dev/null | tr -d ' \n\r' || true)
           echo "sha=$CURRENT" >> $GITHUB_OUTPUT
+          echo "honk_sha=$HONK_CURRENT" >> $GITHUB_OUTPUT
           echo "upstream HEAD: $CURRENT"
           echo "last built:    ${LAST:-<none>}"
-          if [ -z "$CURRENT" ]; then echo "ERROR: ls-remote returned empty"; exit 1; fi
-          if [ "$CURRENT" != "$LAST" ]; then
+          echo "honk HEAD:     $HONK_CURRENT"
+          echo "honk built:    ${HONK_LAST:-<none>}"
+          if [ -z "$CURRENT" ]; then echo "ERROR: upstream ls-remote returned empty"; exit 1; fi
+          if [ -z "$HONK_CURRENT" ]; then echo "ERROR: honk ls-remote returned empty"; exit 1; fi
+          if [ "$CURRENT" != "$LAST" ] || [ "$HONK_CURRENT" != "$HONK_LAST" ]; then
             echo "changed=true" >> $GITHUB_OUTPUT
-            echo "Upstream updated: build."
+            echo "Upstream or honk updated: build."
           else
             echo "changed=false" >> $GITHUB_OUTPUT
-            echo "Upstream unchanged: skip."
+            echo "Upstream and honk unchanged: skip."
           fi
 
   build:
     needs: check
     if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-22.04
+    env:
+      # 定时触发时为 honk main 最新提交；手动触发为空，diy-part1 用钉版文件。
+      HONK_COMMIT: ${{ needs.check.outputs.honk_sha }}
     permissions:
       contents: write
     steps:
@@ -240,18 +256,21 @@ jobs:
           name: ImmortalWrt-25.12-N60Pro-Honk${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin/targets/mediatek/filogic/
 
-      # 记录本次编进的上游提交，供下次定时检查比对。只写一个 sha 文件，不动其他文件。
-      # 此步失败不影响本次构建（continue-on-error）：最坏情况是下次检查多编一次。
-      - name: Record upstream sha
+      # 记录本次编进的上游与 honk 提交，供下次定时检查比对。只写两个 sha 文件，
+      # 不动其他文件。此步失败不影响本次构建（continue-on-error）：最坏情况是
+      # 下次检查多编一次。手动触发 HONK_COMMIT 为空，honk 记录保持钉版不变。
+      - name: Record upstream and honk sha
         if: steps.compile.outputs.status == 'success'
         continue-on-error: true
         run: |
           SHA=$(git -C openwrt rev-parse HEAD)
           echo "$SHA" > last-built-upstream-sha.txt
+          HONK_SHA="${HONK_COMMIT:-$(cat last-built-honk-sha.txt 2>/dev/null | tr -d ' \n\r')}"
+          if [ -n "$HONK_SHA" ]; then echo "$HONK_SHA" > last-built-honk-sha.txt; fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add last-built-upstream-sha.txt
+          git add last-built-upstream-sha.txt last-built-honk-sha.txt
           git diff --cached --quiet && { echo "sha unchanged, nothing to commit"; exit 0; }
-          git commit -m "记录已编上游：$SHA"
+          git commit -m "记录已编上游与 honk：$SHA / $HONK_SHA"
           git pull --rebase || true
           git push || echo "WARNING: push of sha file failed (next check will rebuild once)"
