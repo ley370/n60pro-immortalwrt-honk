@@ -10,11 +10,8 @@ on:
         type: choice
         options:
           - openwrt-25.12
-  schedule:
-    # 每周日 03:00（北京时间）检查上游：有更新才编，无更新则跳过。
-    # 用 UTC 写：每周六 19:00 UTC = 每周日 03:00 CST。
-    # 2026-12-10 v1：官方版新增（社区版同机制）；手动触发永远编。
-    - cron: '0 19 * * 6'
+  # 2026-12-14 用户定：先不编译，库留作储备。定时触发已移除，
+  # 只保留手动触发；恢复自动编译时把 schedule 段加回即可。
 
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
