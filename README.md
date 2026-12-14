@@ -1,76 +1,64 @@
-# N60 Pro honk 版 — ImmortalWrt 25.12 + honk
+# Netcore N60 Pro 固件（官方版 · honk 实验版）
 
-基于官方 ImmortalWrt 源码（openwrt-25.12 分支，最新版）的定制固件，面向磊科 N60 Pro（512MB 内存 / 128MB 闪存），有线主路由用途，无线默认关闭。代理工具基于 honk（eBPF 透明代理）；其余配置参考官方版标准版（ley370/n60pro-immortalwrt HEAD 89fc120）。
+基于官方 ImmortalWrt 25.12 的 N60 Pro 有线主路由固件：代理为 honk（dae 系 eBPF 透明分流），无线为开源 MT76 驱动。本版为实验版，honk 上游为 early alpha，未经实机验证。
 
-**注意**：honk 为 early alpha（上游明示不建议生产）；官方 25.12 镜像为 UBI/FIT 布局（.itb），与社区版 U-Boot 分区布局不兼容，刷机前必须先换 fit 版 U-Boot 并备份 factory 分区与现行配置，不得直接刷入。
+## 固件概览
 
-## 一、固件配置
+- 设备：Netcore N60 Pro（MT7986，512MB RAM / 128MB Flash）
+- 底版：ImmortalWrt 25.12（官方源码），内核 6.12
+- 包管理：apk
+- 镜像：sysupgrade.itb（FIT 格式）
+- 定位：有线主路由，无线默认关闭（可手动开启）
 
-### 底版
+## 插件与功能
 
-- ImmortalWrt 25.12（openwrt-25.12 分支最新提交，工作流记录实际 SHA），内核 6.12，包管理 apk
-- honk 内核前提：`CONFIG_KERNEL_DEBUG_INFO_BTF`、`CGROUP_BPF`、`BPF_EVENTS`、`BPF_STREAM_PARSER` 及 kmod-sched-bpf/veth/nft-queue（借鉴 go-laoji/netcore-n60-pro-honk 同机型配置）
-- flow offload 已删除（kmod-nft-offload/kmod-nf-flow 不编入，99 脚本另设关闭兜底）：flowtable 绕过 netfilter/策略路由，与 honk eBPF 分流冲突
-- 标准 mac80211 无线驱动（已装，默认关闭）
+### 代理
 
-### 默认设置
+- **honk**：dae 系 eBPF 透明代理，内核态分流，带 LuCI 界面；节点与分流规则不预置，刷机后自行配置
+- 为保证 eBPF 路径流量可见，软件/硬件 flow offload 默认关闭
 
-- LAN：192.168.10.1/24，DHCP 192.168.10.100–249，租期 7 天
-- IPv6：WAN6 DHCPv6 前缀委派，LAN RA + DHCPv6 分 /64
-- 无线：默认关闭（遍历全部 wifi-device 节区）
-- root：无密码，首次进 LuCI 后立即设置
-- 时区：Asia/Shanghai（CST-8），NTP 为国内服务器
-- LuCI：Argon 主题，简体中文
-- 每周日 03:00 定时重启（cron，可关）
-- honk：默认不启用，刷后在 LuCI 服务 > Honk 里加节点、开服务（Doona 界面 127.0.0.1:9527）
-- adblock-fast：预置五列表但默认关闭（与 honk DNS 映射共存未实测，honk 跑通后再手动开启）
+### 去广告与 DNS
 
-### 文件说明
+- **AdBlock-Fast**：预置五条列表（StevenBlack、1Hosts-Lite、AdAway、anti-AD、Hagezi DoH 绕过）与每周更新，但默认关闭——与 honk 的 DNS 映射共存未经实测，确认无冲突后再手动开启
 
-- `.github/workflows/build.yml`：GitHub Actions 工作流（手动触发永远编；每周日 03:00 检查上游，有更新才编；含 honk 在位、内核 BTF 未丢弃、openclash 无残留等门禁）
-- `n60-pro.config`：编译配置（目标机型 + 软件包清单，71 个包）
-- `diy-part1.sh`：honk 钉版 clone（kenzok8/openwrt-honk commit 8fbcf031，只拷 honk/luci-app-honk 两目录进 package/，借鉴 zpzo9 同机型做法）+ luci-app-temp-status clone
-- `diy-part2.sh`：编译后处理（Rust 编译修复、adblock-fast 补丁2、p910nd 菜单移动）
-- `files/etc/uci-defaults/99-n60pro-defaults-20261214`：首次启动设置（LAN 10.1、DHCP、IPv6、关无线、关 flow offload、Argon、中文、时区、adblock-fast 预置默认关、自定义命令、定时重启）
-- `files/usr/bin/n60pro-extroot.sh`：U盘一键扩容 /overlay（extroot）
-- `files/etc/sysupgrade.conf`：升级保留清单（保 /etc/honk/，精确路径待首次编译后按 rootfs 核对）
-- `last-built-upstream-sha.txt`：上次编进的上游提交（工作流自动写，供定时检查比对）
+### 网络
 
-## 二、功能效果
+- **MT76**：开源无线驱动
+- **EQoS**：带宽限速（默认关）
+- **WireGuard**、**DDNS**（默认关）、**UPnP**（默认关）、**banip** IP 黑名单（默认关）
+- **udpxy + igmpproxy**：IPTV 组播转单播
+- **WoL**：网络唤醒
 
-| 功能 | 插件与效果 |
-|---|---|
-| 代理 | honk（daeuniverse/honk 核心，kenzok8/openwrt-honk 打包线 2026.12.04.4 钉版）+ luci-app-honk + Doona 界面；eBPF 真直连、无 FakeIP、Score 分组选路；OpenClash/Mihomo 不包含 |
-| 去广告 | adblock-fast（五列表预置，默认关闭，见默认设置） |
-| 其余 | 与官方版标准版相同：WireGuard、DDNS、nlbwmon+statistics、UPnP（默认关）、WoL、eqos、igmpproxy+udpxy、temp-status、USB 存储/extroot、p910nd 打印机、ttyd、banip、watchcat、zram 等 |
+### 系统与维护
 
-## 三、使用方法
+- **nlbwmon** 流量统计、**statistics** 系统监控、**temp-status** CPU 温度
+- **watchcat**：断网自动重启（预置国内 DNS 探测）
+- **ttyd** 网页终端、**commands** 自定义命令、**package-manager** 软件包管理
+- **p910nd**：USB 打印机共享
 
-### 编译
+### 存储
 
-GitHub Actions 手动触发 Build ImmortalWrt N60 Pro（branch 输入 openwrt-25.12）。每周日 03:00 检查上游、有更新自动编。产物为 sysupgrade .itb。
+- USB 存储与 ext4/vfat/exFAT/NTFS3/F2FS 文件系统、parted/e2fsprogs 分区工具，支持 U 盘 extroot 扩容 /overlay
 
-### 刷机
+## 默认配置
 
-**先换 U-Boot**：本固件为官方 UBI/FIT 布局，现机社区版 U-Boot（NMBM 布局）不能直接刷。刷前备份 mtd 全分区与现行配置，换 fit 版 U-Boot 后再刷 .itb，不保留设置。
+- LAN 192.168.10.1/24，DHCP 192.168.10.100–249，租期 7 天
+- IPv6：WAN6 DHCPv6 前缀委派，LAN 以 RA + DHCPv6 分发 /64
+- 无线默认关闭；时区 Asia/Shanghai，国内 NTP；Argon 主题，简体中文
+- 每周日 03:00 自动重启
+- zram 压缩交换 128MB；extroot 上存在 swapfile 时开机自动启用
+- 内核调优：conntrack 上限 65536，UDP 超时 30/60 秒，TCP TIME_WAIT 30 秒，收发缓冲上限 10MB
+- 日志归档到 extroot：系统与内核日志保留 30 天（无 extroot 时不归档）
+- 默认关闭：UPnP、banip、EQoS、DDNS、AdBlock-Fast（均已编入，按需开启）
 
-### 刷后检查
+## 使用说明
 
-- LAN 192.168.10.1 能进 LuCI，系统日志搜 `n60pro-defaults`
-- 服务 > Honk 在位，加节点后开启，Doona 界面可开
-- 直连/代理分流、DNS、IPv6、BT 流量是否绕过代理（honk 规则需按 dae 语法重写，标准版 OpenClash 规则不适用）
-- adblock-fast 手动开启后 DNS 是否正常（与 honk 共存验证项）
+- 首次刷机请不保留设置，默认 LAN 等配置才会生效；保留设置升级会保留现有配置
+- 代理节点：刷机后在 LuCI → honk 自行添加节点与分流规则
+- U 盘扩容：U 盘第一分区格式化为 ext4 后，在 LuCI → 系统 → 自定义命令运行「U盘扩容 /overlay (extroot)」
+- 自定义命令还预置了重启 honk、重启网络、静态 IP 自检、路由统一查看
 
-### 注意事项
+## 刷机注意
 
-- honk early alpha，无 FakeIP，订阅/规则格式与 Mihomo 不同，节点需重新导入
-- flow offload 已删除，不要另行安装启用（与 honk eBPF 分流冲突）
-- eqos/banip/UPnP/DDNS 出厂默认关；eqos 走 TC，与 honk 的 TC hook 共存未实测，启用前先单独验证分流与限速是否互相影响
-- 升级保留 /etc/honk/（sysupgrade.conf），U-Boot 恢复刷机不保留设置
-
-## 四、配置调整变更历史
-
-### 修订记录
-
-- 2026-12-14 v1：以官方标准版为底，OpenClash/Mihomo 全删（包、feed、内核注入、files/etc/openclash、99 核心匹配段、相关门禁）；honk 走 kenzok8/openwrt-honk 钉 commit 8fbcf031、只拷 honk/luci-app-honk 两目录进 package/；内核开 BTF/CGROUP_BPF/BPF_EVENTS/BPF_STREAM_PARSER；99 脚本关 flow offload 兜底、adblock-fast 预置默认关、自定义命令改重启 honk；build.yml 加 honk/BTF/openclash 无残留门禁。
-- 2026-12-14：99 迁移块加 upper/内部 overlay 残留自动清理（sysupgrade.tgz、Geo/core 副本、zashboard、meta-backup）；route-audit 去 OpenClash 链口径。
+- sysupgrade.itb 为 FIT 镜像，须使用支持 FIT 布局的 U-Boot 刷入；原厂 U-Boot 恢复页不支持 .itb，不要用恢复页刷本固件
+- 本版未经实机验证，刷机前请备份 factory 分区与现行配置，并备好救砖手段
