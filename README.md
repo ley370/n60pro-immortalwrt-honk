@@ -64,7 +64,7 @@ GitHub Actions 手动触发 Build ImmortalWrt N60 Pro（branch 输入 openwrt-25
 ### 注意事项
 
 - honk early alpha，无 FakeIP，订阅/规则格式与 Mihomo 不同，节点需重新导入
-- flow offload 默认关，千兆直连 CPU 占用高于标准版
+- flow offload 软硬默认关且不要手动开启（与 honk eBPF 分流冲突）
 - 升级保留 /etc/honk/（sysupgrade.conf），U-Boot 恢复刷机不保留设置
 
 ## 四、配置调整变更历史
