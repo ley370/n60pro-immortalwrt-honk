@@ -219,6 +219,7 @@ jobs:
           if ls -d build_dir/target-*/root-*/etc/openclash >/dev/null 2>&1; then echo "ERROR: openclash residual in rootfs"; exit 1; fi
           grep -q '^honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: honk missing in manifest"; exit 1; }
           grep -q '^luci-app-honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: luci-app-honk missing in manifest"; exit 1; }
+          if grep -qE '^(kmod-nft-offload|kmod-nf-flow) - ' bin/targets/mediatek/filogic/*.manifest; then echo "ERROR: flow offload packages present (must be removed for honk)"; exit 1; fi
           
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME

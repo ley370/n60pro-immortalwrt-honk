@@ -10,7 +10,7 @@
 
 - ImmortalWrt 25.12（openwrt-25.12 分支最新提交，工作流记录实际 SHA），内核 6.12，包管理 apk
 - honk 内核前提：`CONFIG_KERNEL_DEBUG_INFO_BTF`、`CGROUP_BPF`、`BPF_EVENTS`、`BPF_STREAM_PARSER` 及 kmod-sched-bpf/veth/nft-queue（借鉴 go-laoji/netcore-n60-pro-honk 同机型配置）
-- 软件/硬件 flow offload 默认关闭（99 脚本）：honk eBPF 路径要求流量可见，直连加速让位于分流正确性
+- flow offload 已删除（kmod-nft-offload/kmod-nf-flow 不编入，99 脚本另设关闭兜底）：flowtable 绕过 netfilter/策略路由，与 honk eBPF 分流冲突
 - 标准 mac80211 无线驱动（已装，默认关闭）
 
 ### 默认设置
@@ -64,12 +64,12 @@ GitHub Actions 手动触发 Build ImmortalWrt N60 Pro（branch 输入 openwrt-25
 ### 注意事项
 
 - honk early alpha，无 FakeIP，订阅/规则格式与 Mihomo 不同，节点需重新导入
-- flow offload 软硬默认关且不要手动开启（与 honk eBPF 分流冲突）
+- flow offload 已删除，不要另行安装启用（与 honk eBPF 分流冲突）
 - 升级保留 /etc/honk/（sysupgrade.conf），U-Boot 恢复刷机不保留设置
 
 ## 四、配置调整变更历史
 
 ### 修订记录
 
-- 2026-12-14 v1：以官方标准版为底，OpenClash/Mihomo 全删（包、feed、内核注入、files/etc/openclash、99 核心匹配段、相关门禁）；honk 走 kenzok8/openwrt-honk 钉 commit 8fbcf031、只拷 honk/luci-app-honk 两目录进 package/；内核开 BTF/CGROUP_BPF/BPF_EVENTS/BPF_STREAM_PARSER；99 脚本关 flow offload、adblock-fast 预置默认关、自定义命令改重启 honk；build.yml 加 honk/BTF/openclash 无残留门禁。
+- 2026-12-14 v1：以官方标准版为底，OpenClash/Mihomo 全删（包、feed、内核注入、files/etc/openclash、99 核心匹配段、相关门禁）；honk 走 kenzok8/openwrt-honk 钉 commit 8fbcf031、只拷 honk/luci-app-honk 两目录进 package/；内核开 BTF/CGROUP_BPF/BPF_EVENTS/BPF_STREAM_PARSER；99 脚本关 flow offload 兜底、adblock-fast 预置默认关、自定义命令改重启 honk；build.yml 加 honk/BTF/openclash 无残留门禁。
 - 2026-12-14：99 迁移块加 upper/内部 overlay 残留自动清理（sysupgrade.tgz、Geo/core 副本、zashboard、meta-backup）；route-audit 去 OpenClash 链口径。
