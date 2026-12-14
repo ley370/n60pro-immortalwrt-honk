@@ -36,6 +36,27 @@ if ! uci -q show luci 2>/dev/null | grep -q 'lan-ip-audit.sh'; then
   uci -q commit luci
 fi
 # === 2026-12-14 batch (8 items): migration additions (always) ===
+# upper residual cleanup (synced 2026-12-14 from official standard repo
+# 1e8e84c/4ff7089, run #22 flash incident): stale files in the extroot
+# upper shadow firmware files and bloat the sysupgrade config backup
+# (upgrade silently died at "Saving config files"); config backup also
+# lands in the internal overlay before extroot mounts, leaving
+# sysupgrade.tgz + Geo/core copies that filled it to 99%. Remove known
+# residuals (incl. OpenClash-era leftovers when migrating); idempotent,
+# safe when absent.
+for _n60_res in \
+  /overlay/upper/usr/share/openclash/ui/zashboard \
+  /overlay/upper/etc/openclash/core/meta-backup \
+  /mnt/ubi0_2/upper/sysupgrade.tgz \
+  /mnt/ubi0_2/upper/etc/openclash/core \
+  /mnt/ubi0_2/upper/etc/openclash/GeoIP.dat \
+  /mnt/ubi0_2/upper/etc/openclash/GeoSite.dat \
+  /mnt/ubi0_2/upper/etc/openclash/ASN.mmdb; do
+  if [ -e "$_n60_res" ]; then
+    rm -rf "$_n60_res"
+    logger -t n60pro-defaults "upper residual removed: $_n60_res"
+  fi
+done
 # route-audit custom command (idempotent, read-only routing view).
 if ! uci -q show luci 2>/dev/null | grep -q 'route-audit.sh'; then
   uci -q add luci command >/dev/null 2>&1

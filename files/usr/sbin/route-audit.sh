@@ -3,7 +3,7 @@
 # One shot: policy rules, all routing tables (v4+v6), nftables summary and
 # bt-bypass rules, conntrack usage, /overlay mount source. Read-only: it
 # changes nothing and prints no credentials. LuCI's routes page only shows
-# the main table; OpenClash TUN policy routing lives in the other tables.
+# the main table; honk eBPF/policy routing state lives elsewhere.
 # Usage: /usr/sbin/route-audit.sh   (or LuCI Custom Commands > 路由统一查看)
 sec() { echo; echo "===== $1 ====="; }
 
@@ -23,10 +23,7 @@ ip -6 route show table all 2>/dev/null || echo "(ip -6 route unavailable)"
 
 sec "nftables tables and chains (summary)"
 nft list tables 2>/dev/null || echo "(nft unavailable)"
-for _chain in openclash openclash_mangle openclash_mangle_v6; do
-  echo "--- inet fw4 chain $_chain (first 20 lines) ---"
-  nft list chain inet fw4 "$_chain" 2>/dev/null | head -20 || echo "(chain $_chain not present)"
-done
+# honk 版无 OpenClash 链; 链清单见上方 tables 输出
 
 sec "bt-bypass rules (count + lines)"
 _n=$(nft list ruleset 2>/dev/null | grep -c 'bt-bypass' || true)

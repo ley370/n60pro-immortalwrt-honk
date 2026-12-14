@@ -2,7 +2,7 @@
 
 基于官方 ImmortalWrt 源码（openwrt-25.12 分支，最新版）的定制固件，面向磊科 N60 Pro（512MB 内存 / 128MB 闪存），有线主路由用途，无线默认关闭。代理工具基于 honk（eBPF 透明代理）；其余配置参考官方版标准版（ley370/n60pro-immortalwrt HEAD 89fc120）。
 
-**未实机验证**：本库 2026-12-14 新建，尚未编译、未刷机。honk 为 early alpha（上游明示不建议生产）；官方 25.12 镜像为 UBI/FIT 布局（.itb），与现机社区版 U-Boot 分区布局不兼容，刷机前必须先换 fit 版 U-Boot 并备份 factory 分区与现行配置，不得直接刷入。
+**未实机验证**：本库 2026-12-14 新建，首编 run #1 已于 2026-12-14 19:15 触发，未刷机、未实机验证。honk 为 early alpha（上游明示不建议生产）；官方 25.12 镜像为 UBI/FIT 布局（.itb），与现机社区版 U-Boot 分区布局不兼容，刷机前必须先换 fit 版 U-Boot 并备份 factory 分区与现行配置，不得直接刷入。
 
 ## 一、固件配置
 
@@ -74,3 +74,4 @@ GitHub Actions 手动触发 Build ImmortalWrt N60 Pro（branch 输入 openwrt-25
 - 2026-12-14 v1 新建（用户定：官方最新版底版、代理基于 honk、其他参考官方版标准版，借鉴同类库）：以官方标准版 HEAD 89fc120 为底，OpenClash/Mihomo 全删（包、feed、内核注入、files/etc/openclash、99 核心匹配段、相关门禁）；honk 走 kenzok8/openwrt-honk 钉 commit 8fbcf031、只拷两目录进 package/（借鉴 zpzo9/n60-pro-fanchmwrt-build；go-laoji 同机型为 feed 方式，未采用）；内核开 BTF/CGROUP_BPF/BPF_EVENTS/BPF_STREAM_PARSER（借鉴 go-laoji）；99 脚本关 flow offload、adblock-fast 预置默认关、自定义命令改重启 honk；build.yml 加 honk/BTF/openclash 无残留门禁，产物名改 Honk。方案经多模型协同流程（架构双推演+审查+生成）后由主代理裁决：模型建议的预编译二进制混合路线未采用（同机型无实证、复杂度高）。尚未编译、未实机验证。
 - 2026-12-14 储备定版（用户定）：先不编译，build.yml 移除每周日定时触发，只留手动触发；库改名 ley370/n60pro-immortalwrt-honk。
 - 2026-12-14 恢复自动编译（用户定）：build.yml 加回每周日 03:00 上游检查定时触发，并手动触发首次编译。
+- 2026-12-14 同步官方版清理项（用户定）：99 迁移块加 upper/内部 overlay 残留自动清理（sysupgrade.tgz、Geo/core 副本、zashboard、meta-backup，源自官方库 1e8e84c/4ff7089）；route-audit 去 OpenClash 链口径。推库不影响在编 run #1，下次编译带入。
