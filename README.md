@@ -65,6 +65,7 @@ GitHub Actions 手动触发 Build ImmortalWrt N60 Pro（branch 输入 openwrt-25
 
 - honk early alpha，无 FakeIP，订阅/规则格式与 Mihomo 不同，节点需重新导入
 - flow offload 已删除，不要另行安装启用（与 honk eBPF 分流冲突）
+- eqos/banip/UPnP/DDNS 出厂默认关；eqos 走 TC，与 honk 的 TC hook 共存未实测，启用前先单独验证分流与限速是否互相影响
 - 升级保留 /etc/honk/（sysupgrade.conf），U-Boot 恢复刷机不保留设置
 
 ## 四、配置调整变更历史
