@@ -219,7 +219,7 @@ jobs:
           grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo "ERROR: KERNEL_DEBUG_INFO_BTF dropped by defconfig"; exit 1; }
           if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config; then echo "ERROR: openclash pulled back into honk build"; exit 1; fi
           # EXP-HW v2 gates: acceptance tools in, SQM/br-netfilter out.
-          for p in irqbalance iperf3 ethtool conntrack-tools; do grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "ERROR: $p dropped by defconfig"; exit 1; }; done
+          for p in irqbalance iperf3 ethtool conntrack; do grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "ERROR: $p dropped by defconfig"; exit 1; }; done
           for p in luci-app-sqm sqm-scripts kmod-br-netfilter; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p in honk build"; exit 1; fi; done
 
       - name: Download package
@@ -248,7 +248,7 @@ jobs:
           grep -q '^kmod-nft-offload - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nft-offload missing in manifest (exp-hw-offload)"; exit 1; }
           grep -q '^kmod-nf-flow - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nf-flow missing in manifest (exp-hw-offload)"; exit 1; }
           test -x build_dir/target-*/root-*/usr/sbin/honk-hw-offload.sh || { echo "ERROR: honk-hw-offload.sh missing/not executable in rootfs"; exit 1; }
-          for p in irqbalance iperf3 ethtool conntrack-tools; do grep -q "^$p - " bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: $p missing in manifest (EXP-HW v2)"; exit 1; }; done
+          for p in irqbalance iperf3 ethtool conntrack; do grep -q "^$p - " bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: $p missing in manifest (EXP-HW v2)"; exit 1; }; done
           for p in luci-app-sqm sqm-scripts kmod-br-netfilter luci-app-openclash; do if grep -q "^$p - " bin/targets/mediatek/filogic/*.manifest; then echo "ERROR: forbidden package $p in manifest"; exit 1; fi; done
           
           echo "status=success" >> $GITHUB_OUTPUT
