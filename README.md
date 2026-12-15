@@ -14,8 +14,9 @@
 
 ### 代理
 
-- **honk**：dae 系 eBPF 透明代理，内核态分流，带 LuCI 界面；节点与分流规则不预置，刷机后自行配置
-- **硬件转发实验（exp-hw-offload 分支）**：fw4 全局 flow offload 默认关闭；选择性卸载脚本 `/usr/sbin/honk-hw-offload.sh`（`sfo|hfo|off|status`）默认不运行，只卸载 honk 已判定 direct 并带标记的已建立流，未经实机验证，启用前先测无卸载基线并做代理泄漏验收
+- **honk**：dae 系 eBPF 透明代理，内核态分流，带 LuCI 界面；节点与分流规则不预置，刷机后自行配置；进程文件描述符上限已拉高到 65535
+- **硬件转发实验（exp-hw-offload 分支）**：fw4 全局 flow offload 默认关闭；选择性卸载脚本 `/usr/sbin/honk-hw-offload.sh`（`sfo|hfo|off|status`）默认不运行，只卸载 honk 已判定 direct 并带标记的已建立流，未经实机验证，启用前先测无卸载基线并做代理泄漏验收；`status` 一次输出卸载表、PPE 绑定计数、conntrack OFFLOAD 流数、Packet Steering 现值与 honk 文件描述符上限
+- **预研验收工具**：iperf3、ethtool、conntrack-tools 已编入；irqbalance 已编入但默认禁用，与 autocore 做中断亲和 A/B 后再决定启用哪套
 
 ### 去广告与 DNS
 
@@ -47,7 +48,7 @@
 - 无线默认关闭；时区 Asia/Shanghai，国内 NTP；Argon 主题，简体中文
 - 每周日 03:00 自动重启
 - zram 压缩交换 128MB；extroot 上存在 swapfile 时开机自动启用
-- 内核调优：conntrack 上限 65536，UDP 超时 30/60 秒，TCP TIME_WAIT 30 秒，收发缓冲上限 10MB
+- 内核调优：conntrack 上限 65536，UDP 超时 30/60 秒，TCP TIME_WAIT 30 秒，收发缓冲上限 10MB；Packet Steering 预置开启（可改回 0 对照测速）
 - 日志归档到 extroot：系统与内核日志保留 30 天（无 extroot 时不归档）
 - 默认关闭：UPnP、banip、EQoS、DDNS、AdBlock-Fast（均已编入，按需开启）
 

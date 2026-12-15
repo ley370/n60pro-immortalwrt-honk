@@ -95,10 +95,24 @@ case "${1:-}" in
 		;;
 	status)
 		echo "fw4 global flow_offloading: $($UCI_CMD -q get firewall.@defaults[0].flow_offloading 2>/dev/null) / hw: $($UCI_CMD -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null) (must stay 0)"
+		echo "packet_steering: $($UCI_CMD -q get network.globals.packet_steering 2>/dev/null)"
 		$NFT_CMD list table inet "$TABLE" 2>/dev/null || echo "table inet $TABLE: not present (off)"
 		for b in /sys/kernel/debug/ppe0/bind /sys/kernel/debug/ppe1/bind; do
 			if [ -r "$b" ]; then echo "--- $b (bound entries) ---"; grep -c BND "$b" 2>/dev/null; head -n 20 "$b"; fi
 		done
+		if [ -r /proc/net/nf_conntrack ]; then
+			echo "conntrack OFFLOAD flows: $(grep -c OFFLOAD /proc/net/nf_conntrack 2>/dev/null)"
+		elif command -v conntrack >/dev/null 2>&1; then
+			echo "conntrack OFFLOAD flows: $(conntrack -L 2>/dev/null | grep -c OFFLOAD)"
+		else
+			echo "conntrack OFFLOAD flows: unavailable (no procfs, no conntrack tool)"
+		fi
+		_pid="$(pidof honk-core 2>/dev/null | awk '{print $1}')"
+		if [ -n "$_pid" ] && [ -r "/proc/$_pid/limits" ]; then
+			echo "honk-core pid $_pid limits:"; grep -i 'open files' "/proc/$_pid/limits"
+		else
+			echo "honk-core: not running (nofile limit unverifiable until started)"
+		fi
 		;;
 	*)
 		echo "usage: $0 sfo|hfo|off|status" >&2

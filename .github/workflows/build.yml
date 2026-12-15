@@ -180,6 +180,13 @@ jobs:
           test -f openwrt/package/luci-app-temp-status/Makefile || { echo "ERROR: luci-app-temp-status not cloned (diy-part1 failed?)"; ls openwrt/package/ | grep -i temp; exit 1; }
           test -f openwrt/package/honk/Makefile || { echo "ERROR: honk not copied (diy-part1 failed?)"; ls openwrt/package/ | grep -i honk; exit 1; }
           test -f openwrt/package/luci-app-honk/Makefile || { echo "ERROR: luci-app-honk not copied (diy-part1 failed?)"; exit 1; }
+          # EXP-HW v2 gates (2026-12-15): honk init must raise nofile to 65535
+          # (pinned kenzok8 honk.init already does; gate against upstream drift),
+          # 99 script must preset packet_steering, offload script executable.
+          grep -q 'procd_set_param limits nofile="65535 65535"' openwrt/package/honk/files/honk.init || { echo "ERROR: honk nofile limit missing in honk.init"; exit 1; }
+          grep -q "packet_steering='1'" openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: packet_steering preset missing in 99 script"; exit 1; }
+          chmod +x openwrt/files/usr/sbin/honk-hw-offload.sh
+          test -x openwrt/files/usr/sbin/honk-hw-offload.sh || { echo "ERROR: honk-hw-offload.sh missing/not executable in openwrt/files"; exit 1; }
           test ! -e openwrt/files/etc/openclash || { echo "ERROR: openclash files residual in honk build"; exit 1; }
           # 门禁（v3, 2026-12-09，社区版同款）：升级保留清单必须在位，否则 LuCI 内升级会丢
           # honk 节点配置（/etc/honk/ 不在默认保留列表里）。
@@ -211,6 +218,9 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config || { echo "ERROR: luci-app-honk dropped by defconfig"; exit 1; }
           grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo "ERROR: KERNEL_DEBUG_INFO_BTF dropped by defconfig"; exit 1; }
           if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config; then echo "ERROR: openclash pulled back into honk build"; exit 1; fi
+          # EXP-HW v2 gates: acceptance tools in, SQM/br-netfilter out.
+          for p in irqbalance iperf3 ethtool conntrack-tools; do grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "ERROR: $p dropped by defconfig"; exit 1; }; done
+          for p in luci-app-sqm sqm-scripts kmod-br-netfilter; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p in honk build"; exit 1; fi; done
 
       - name: Download package
         id: package
@@ -238,6 +248,8 @@ jobs:
           grep -q '^kmod-nft-offload - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nft-offload missing in manifest (exp-hw-offload)"; exit 1; }
           grep -q '^kmod-nf-flow - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nf-flow missing in manifest (exp-hw-offload)"; exit 1; }
           test -x build_dir/target-*/root-*/usr/sbin/honk-hw-offload.sh || { echo "ERROR: honk-hw-offload.sh missing/not executable in rootfs"; exit 1; }
+          for p in irqbalance iperf3 ethtool conntrack-tools; do grep -q "^$p - " bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: $p missing in manifest (EXP-HW v2)"; exit 1; }; done
+          for p in luci-app-sqm sqm-scripts kmod-br-netfilter luci-app-openclash; do if grep -q "^$p - " bin/targets/mediatek/filogic/*.manifest; then echo "ERROR: forbidden package $p in manifest"; exit 1; fi; done
           
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME

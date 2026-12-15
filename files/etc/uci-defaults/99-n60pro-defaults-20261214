@@ -204,6 +204,14 @@ uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 uci -q commit firewall
 logger -t n60pro-defaults "flow offloading disabled for honk eBPF path"
 
+# EXP-HW v2 (2026-12-15): Packet Steering 预置开, 把 PPPoE/网卡软中断
+# 分摊到 4 核; 验收时可改回 0 做 A/B (uci set network.globals.packet_steering=0
+# 后重启 network)。irqbalance 编入但默认禁用, 与 autocore 二选一实测后再定。
+uci -q set network.globals.packet_steering='1'
+uci -q commit network
+[ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance disable 2>/dev/null
+logger -t n60pro-defaults "packet_steering=1 preset, irqbalance compiled but disabled for A/B"
+
 # adblock-fast: enable with light lists only (v2, 2026-12-09, 社区版同款)
 # 上游默认（openwrt/packages，files/etc/config/adblock-fast 原文）：
 # enabled '0'，dns 'dnsmasq.servers'，force_dns '1'，全部 file_url 列表 enabled '0'。
@@ -285,7 +293,7 @@ fi
 # (WAN lost / DHCP stuck) from LuCI System > Custom Commands, no SSH or
 # power cycle. Same idempotent pattern as the extroot entry above.
 # Note: after "重启网络", the LuCI page itself drops for ~30s; refresh it.
-for _cmd in '重启 honk|/etc/init.d/honk restart' '重启网络|/etc/init.d/network restart'; do
+for _cmd in '重启 honk|/etc/init.d/honk restart' '重启网络|/etc/init.d/network restart' 'honk 验收状态|/usr/sbin/honk-hw-offload.sh status'; do
   _name="${_cmd%%|*}"; _run="${_cmd#*|}"
   if ! uci -q show luci 2>/dev/null | grep -Fq "$_run"; then
     uci -q add luci command >/dev/null 2>&1
