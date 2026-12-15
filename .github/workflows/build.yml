@@ -185,6 +185,8 @@ jobs:
           # 99 script must preset packet_steering, offload script executable.
           grep -q 'procd_set_param limits nofile="65535 65535"' openwrt/package/honk/files/honk.init || { echo "ERROR: honk nofile limit missing in honk.init"; exit 1; }
           grep -q "packet_steering='1'" openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: packet_steering preset missing in 99 script"; exit 1; }
+          grep -q '^net.ipv4.tcp_congestion_control=bbr' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: BBR default missing in sysctl.d"; exit 1; }
+          grep -q 'n60pro-irqbalance-keep' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: irqbalance migration guard missing in 99 script"; exit 1; }
           chmod +x openwrt/files/usr/sbin/honk-hw-offload.sh
           test -x openwrt/files/usr/sbin/honk-hw-offload.sh || { echo "ERROR: honk-hw-offload.sh missing/not executable in openwrt/files"; exit 1; }
           test ! -e openwrt/files/etc/openclash || { echo "ERROR: openclash files residual in honk build"; exit 1; }

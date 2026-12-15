@@ -34,9 +34,12 @@ detect_devices() {
 	for d in "$SYS_NET"/br-lan/brif/*; do
 		[ -e "$d" ] && basename "$d"
 	done
-	# WAN physical device (strip pppoe- logical prefix if present).
+	# WAN physical device (strip pppoe- logical prefix and VLAN suffix
+	# if present: flowtable/PPE binding wants the physical ingress port,
+	# e.g. eth1.41 -> eth1; nft -c in enable() still guards bad devices).
 	wan="$($UCI_CMD -q get network.wan.device 2>/dev/null)"
 	wan="${wan#pppoe-}"
+	wan="${wan%%.*}"
 	[ -n "$wan" ] && echo "$wan"
 }
 
@@ -69,7 +72,7 @@ table inet $TABLE {
 	}
 	chain forward {
 		type filter hook forward priority filter + 1; policy accept;
-		meta mark & $MARK != 0 meta l4proto { tcp, udp } ct state established,related flow offload @ft counter comment "honk direct selective offload ($mode)"
+		meta mark & $MARK != 0 meta l4proto { tcp, udp } ct state established flow offload @ft counter comment "honk direct selective offload ($mode)"
 	}
 }
 EOF

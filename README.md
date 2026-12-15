@@ -48,7 +48,7 @@
 - 无线默认关闭；时区 Asia/Shanghai，国内 NTP；Argon 主题，简体中文
 - 每周日 03:00 自动重启
 - zram 压缩交换 128MB；extroot 上存在 swapfile 时开机自动启用
-- 内核调优：conntrack 上限 65536，UDP 超时 30/60 秒，TCP TIME_WAIT 30 秒，收发缓冲上限 10MB；Packet Steering 预置开启（可改回 0 对照测速）
+- 内核调优：conntrack 上限 65536，UDP 超时 30/60 秒，TCP TIME_WAIT 30 秒，收发缓冲上限 10MB，TCP 拥塞控制默认 BBR；Packet Steering 预置开启（可改回 0 对照测速）
 - 日志归档到 extroot：系统与内核日志保留 30 天（无 extroot 时不归档）
 - 默认关闭：UPnP、banip、EQoS、DDNS、AdBlock-Fast（均已编入，按需开启）
 

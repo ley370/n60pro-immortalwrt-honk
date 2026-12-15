@@ -75,6 +75,25 @@ if ! uci -q show luci 2>/dev/null | grep -q 'n60pro-extroot.sh'; then
   uci -q set luci.@command[-1].public='0'
   uci -q commit luci
 fi
+# EXP-HW v2 migration (2026-12-15): irqbalance default-off must also apply
+# on keep-settings upgrades from a build without irqbalance (factory guard
+# below would skip it and it would fight autocore IRQ affinity). Guarded by
+# a keep-marker: touch /etc/.n60pro-irqbalance-keep to keep it enabled
+# across upgrades after the A/B decision.
+if [ -x /etc/init.d/irqbalance ] && [ ! -f /etc/.n60pro-irqbalance-keep ]; then
+  /etc/init.d/irqbalance disable 2>/dev/null
+  logger -t n60pro-defaults "irqbalance disabled (migration; touch /etc/.n60pro-irqbalance-keep to keep enabled)"
+fi
+# honk acceptance status custom command (idempotent, migration so
+# keep-settings upgrades get it too).
+if ! uci -q show luci 2>/dev/null | grep -q 'honk-hw-offload.sh status'; then
+  uci -q add luci command >/dev/null 2>&1
+  uci -q set luci.@command[-1].name='honk 验收状态'
+  uci -q set luci.@command[-1].command='/usr/sbin/honk-hw-offload.sh status'
+  uci -q set luci.@command[-1].param='0'
+  uci -q set luci.@command[-1].public='0'
+  uci -q commit luci
+fi
 # BEGIN n60pro-extroot-selfheal
 # extroot fstab self-heal (2026-12-14, run #20 incident): the /overlay mount
 # entry lived only in the internal overlay fstab; a keep-settings upgrade
@@ -209,8 +228,7 @@ logger -t n60pro-defaults "flow offloading disabled for honk eBPF path"
 # 后重启 network)。irqbalance 编入但默认禁用, 与 autocore 二选一实测后再定。
 uci -q set network.globals.packet_steering='1'
 uci -q commit network
-[ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance disable 2>/dev/null
-logger -t n60pro-defaults "packet_steering=1 preset, irqbalance compiled but disabled for A/B"
+logger -t n60pro-defaults "packet_steering=1 preset (factory only; user A/B choice kept on upgrade)"
 
 # adblock-fast: enable with light lists only (v2, 2026-12-09, 社区版同款)
 # 上游默认（openwrt/packages，files/etc/config/adblock-fast 原文）：
@@ -293,7 +311,7 @@ fi
 # (WAN lost / DHCP stuck) from LuCI System > Custom Commands, no SSH or
 # power cycle. Same idempotent pattern as the extroot entry above.
 # Note: after "重启网络", the LuCI page itself drops for ~30s; refresh it.
-for _cmd in '重启 honk|/etc/init.d/honk restart' '重启网络|/etc/init.d/network restart' 'honk 验收状态|/usr/sbin/honk-hw-offload.sh status'; do
+for _cmd in '重启 honk|/etc/init.d/honk restart' '重启网络|/etc/init.d/network restart'; do
   _name="${_cmd%%|*}"; _run="${_cmd#*|}"
   if ! uci -q show luci 2>/dev/null | grep -Fq "$_run"; then
     uci -q add luci command >/dev/null 2>&1
