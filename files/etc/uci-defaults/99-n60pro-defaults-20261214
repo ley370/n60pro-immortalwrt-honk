@@ -196,8 +196,9 @@ uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q set luci.main.lang='zh_cn'
 uci -q commit luci
 
-# honk eBPF 路径要求流量可见: 默认关软件/硬件 flow offload (借鉴 go-laoji
-# 同机型配置; 标准版靠 HNAT 加速, honk 版让位于分流正确性, 实机再评估)。
+# honk eBPF 路径要求流量可见: fw4 全局软件/硬件 flow offload 必须关。
+# exp-hw-offload 实验分支的选择性卸载由 /usr/sbin/honk-hw-offload.sh
+# 手动启用 (只卸载 honk direct 标记流), 默认关, 不在此自动开启。
 uci -q set firewall.@defaults[0].flow_offloading='0'
 uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 uci -q commit firewall

@@ -235,7 +235,9 @@ jobs:
           if ls -d build_dir/target-*/root-*/etc/openclash >/dev/null 2>&1; then echo "ERROR: openclash residual in rootfs"; exit 1; fi
           grep -q '^honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: honk missing in manifest"; exit 1; }
           grep -q '^luci-app-honk - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: luci-app-honk missing in manifest"; exit 1; }
-          if grep -qE '^(kmod-nft-offload|kmod-nf-flow) - ' bin/targets/mediatek/filogic/*.manifest; then echo "ERROR: flow offload packages present (must be removed for honk)"; exit 1; fi
+          grep -q '^kmod-nft-offload - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nft-offload missing in manifest (exp-hw-offload)"; exit 1; }
+          grep -q '^kmod-nf-flow - ' bin/targets/mediatek/filogic/*.manifest || { echo "ERROR: kmod-nf-flow missing in manifest (exp-hw-offload)"; exit 1; }
+          test -x build_dir/target-*/root-*/usr/sbin/honk-hw-offload.sh || { echo "ERROR: honk-hw-offload.sh missing/not executable in rootfs"; exit 1; }
           
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
@@ -253,7 +255,7 @@ jobs:
         uses: actions/upload-artifact@v6 # v14: Node 24. NOTE: v5 still ships node20, only v6+ is node24; inputs used here (name/path) are unchanged.
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
         with:
-          name: ImmortalWrt-25.12-N60Pro-Honk${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          name: ImmortalWrt-25.12-N60Pro-Honk-EXP-HW${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin/targets/mediatek/filogic/
 
       # 记录本次编进的上游与 honk 提交，供下次定时检查比对。只写两个 sha 文件，

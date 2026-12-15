@@ -15,7 +15,7 @@
 ### 代理
 
 - **honk**：dae 系 eBPF 透明代理，内核态分流，带 LuCI 界面；节点与分流规则不预置，刷机后自行配置
-- 为保证 eBPF 路径流量可见，软件/硬件 flow offload 默认关闭
+- **硬件转发实验（exp-hw-offload 分支）**：fw4 全局 flow offload 默认关闭；选择性卸载脚本 `/usr/sbin/honk-hw-offload.sh`（`sfo|hfo|off|status`）默认不运行，只卸载 honk 已判定 direct 并带标记的已建立流，未经实机验证，启用前先测无卸载基线并做代理泄漏验收
 
 ### 去广告与 DNS
 
